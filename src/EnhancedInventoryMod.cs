@@ -15,6 +15,7 @@ public sealed class EnhancedInventoryMod : Mod
     public override string Name => "Enhanced inventory";
     public override Version Version => new(1, 2, 2);
     public override string Author => "Triforge";
+    public override string Website => "https://github.com/Lejiww/Triforge-EnhancedInventory";
     public override string Description =>
         "Start opens a ring of your items around Link: turn it to choose the item for Y (each bottle apart), see your " +
         "equipment, pendants and crystals; L / R turn to the other mods' inventory pages. Replaces the game's item menu.";

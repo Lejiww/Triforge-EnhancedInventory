@@ -17,7 +17,7 @@ It asks for nothing on the Internet, and adds nothing to your saves.
 
 ## Get it
 
-In Triforge's launcher, on the **Browse** page. It needs Triforge 1.0.0 or newer. There is nothing to set up.
+In Triforge's launcher, on the **Browse** page. It needs Triforge 1.11.0 or newer. There is nothing to set up.
 
 ## First steps
 

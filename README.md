@@ -5,7 +5,7 @@
 **A fan-made mod for [Triforge](https://github.com/Lejiww/Triforge), with no link to Nintendo. Nothing of the game is in it: no ROM, no
 music, no map, no sprite.**
 
-Press **Start**: a ring of your items opens around Link, in place of the game's item menu. Turn it, press **A**, and the item is on Y.
+Press **Start**: a ring of your items opens in the middle of the screen, in place of the game's item menu. Turn it, press **A**, and the item is on Y.
 
 - **All your items at a glance**, the chosen one larger with its name.
 - **Each bottle apart**, with what it holds: no other menu to open.

@@ -8,8 +8,8 @@ using Buttons = Triforge.Api.Buttons;
 namespace EnhancedInventory;
 
 /// <summary>
-/// The ring: Link's items in a circle around him, drawn straight on the game (paused and evenly darkened, nothing
-/// else behind the items or the texts, so it stays part of the game's picture), the chosen one at the top, larger; turn it with left / right (the d-pad, the arrows, L / R, the wheel); A, Y, Start or a click
+/// The ring: Link's items in a circle that comes out of him, always at the same place, drawn straight on the game (paused and evenly
+/// darkened, nothing else behind the items or the texts, so it stays part of the game's picture), the chosen one at the top, larger; turn it with left / right (the d-pad, the arrows, L / R, the wheel); A, Y, Start or a click
 /// puts the chosen item on Y and closes; B / Escape closes without a change. Beside it: the chosen item's name, Link's
 /// equipment, pendants, crystals and counters. With the mods' inventory pages (Modding.Inventory), L / R turn from
 /// the ring to them and back, sliding, the pagination at the top. On a phone, for the fingers: an item touched goes on Y, a
@@ -213,21 +213,17 @@ internal sealed class RingScreen : ModHdScreen
         float full = MathF.Max(MathF.Max(124 * S, 44 * p.GameScale), shown * (2 * slot + 8 * S) / MathF.Tau);
         float stepAngle = MathF.Tau / shown;
 
-        // the middle: always Link, wherever he is on the screen
+        // The ring is always at the same place, whole, in the middle of the window (past the equipment, always on the left, when the
+        // window is narrow); it comes out of Link, and goes back into him.
         var (lx, ly) = Game.Link.PictureCenter;
-        var c = p.GamePoint(lx, ly);
-        // Near an edge the ring gets smaller to stay in the window (down to 70 %); past that it goes out of the
-        // window on that side. The chosen item is always at the ring's top, its name above it (inside the ring when there is
-        // no room above); with Link too high on the screen for that, at its bottom, right under him: never aslant, a
-        // place that changed with where he stands was looked for each time.
+        var link = p.GamePoint(lx, ly);
         s_top = Game.Items.Inventory.Pages.Count > 0 ? 58 * S : 8 * S;   // the chosen item's name below the pagination
-        float room = MathF.Min(MathF.Min(c.X, p.Width - c.X), MathF.Min(c.Y - s_top, p.Height - c.Y)) - big - 8 * S;
-        float radius = Math.Clamp(room, full * 0.7f, full);
-        bool below = c.Y - s_top < radius + big && p.Height - c.Y > c.Y - s_top;
-        float words = p.LineHeight(UiTextSize.Large) + p.LineHeight(UiTextSize.Small);
-        bool inside = !below && c.Y - s_top < radius + big + words + 10 * S;
-        float home = below ? MathF.PI / 2 : -MathF.PI / 2;
-        float way = below ? -1 : 1;   // (right always brings the item on the right)
+        float words = p.LineHeight(UiTextSize.Large) + p.LineHeight(UiTextSize.Small) + 10 * S, side = big + 8 * S;
+        float left = EnhancedInventoryMod.ShowEquipment ? PanelWidth(S) : 0, high = p.Height - 44 * S - s_top - words;
+        float radius = MathF.Min(full, MathF.Min(high, p.Width - left) / 2 - side);
+        var place = new Vector2(MathF.Max(p.Width / 2f, left + side + radius), s_top + words + high / 2);
+        var c = Vector2.Lerp(link, place, grow);
+        const float home = -MathF.PI / 2;
         radius *= grow;
 
         // the game darkened evenly: the white texts stand out on it, nothing else behind the ring or the texts
@@ -249,12 +245,12 @@ internal sealed class RingScreen : ModHdScreen
         {
             DrawPagination(p, pages, ease);
             if (!p.Touching)
-                p.Text("L R  Pages        B  Close", 28 * S, p.Height - 34 * S, Soft * ease, UiTextSize.Small);
+                Hints(p, ease, ("Pages", new[] { Buttons.L, Buttons.R }), ("Close", new[] { Buttons.B }));
             return;
         }
         // the ring, sliding as a page (and fading: its texts stay in the window)
-        var link = c;
-        c.X += _page == 0 ? inX : outX;
+        float dx = _page == 0 ? inX : outX;
+        c.X += dx;
         float ringAlpha = p.Alpha;
         p.Alpha = ringAlpha * (_page == 0 ? slide : 1 - slide);
 
@@ -275,7 +271,7 @@ internal sealed class RingScreen : ModHdScreen
             foreach (var (depth, k) in order)
             {
                 int i = Index(k);
-                float a = home + spin + way * (k - _turn) * stepAngle * grow;
+                float a = home + spin + (k - _turn) * stepAngle * grow;
                 var at = c + new Vector2(MathF.Cos(a), MathF.Sin(a)) * radius;
                 float near = MathF.Max(0, 1 - depth);       // 1 at the home place
                 float r = (slot + (big - slot) * near) * (0.25f + 0.75f * grow);
@@ -287,19 +283,34 @@ internal sealed class RingScreen : ModHdScreen
             // the chosen item's name beyond it (or under it, inside the ring), straight on the darkened game
             var e = _entries[Index(_sel)];
             string detail = e.Detail + (Index(_sel) == _equipped ? (e.Detail.Length > 0 ? "  •  " : "") + "on Y" : "");
-            NameAt(p, c + dir * (inside ? radius - big - 4 * S : radius + big + 10 * S), inside ? -dir : dir, e.Name, detail, ease);
+            NameAt(p, c + dir * (radius + big + 10 * S), dir, e.Name, detail, ease);
         }
 
         if (EnhancedInventoryMod.ShowEquipment)
-            DrawEquipment(p, link, c.X - link.X, ease);
+            DrawEquipment(p, dx, ease);
         p.Alpha = ringAlpha;
 
         if (pages.Count > 0)
             DrawPagination(p, pages, ease);
         if (p.Touching)   // (beside the Back button)
             p.Text(n == 0 ? "" : "Touch an item to put it on Y", 80 * S + p.Measure("Back", UiTextSize.Normal).X + 66 * S, p.Height - 32 * S - p.LineHeight(UiTextSize.Small) / 2, Soft * ease, UiTextSize.Small);
+        else if (pages.Count > 0)
+            Hints(p, ease, ("Turn", new[] { Buttons.Left, Buttons.Right }), ("Use on Y", new[] { Buttons.A }), ("Close", new[] { Buttons.B }), ("Pages", new[] { Buttons.L, Buttons.R }));
         else
-            p.Text("← →  Turn        A  Use on Y        B  Close" + (pages.Count > 0 ? "        L R  Pages" : ""), 28 * S, p.Height - 34 * S, Soft * ease, UiTextSize.Small);
+            Hints(p, ease, ("Turn", new[] { Buttons.Left, Buttons.Right }), ("Use on Y", new[] { Buttons.A }), ("Close", new[] { Buttons.B }));
+    }
+
+    // What the buttons do, at the window's foot, each one as it is on the player's own controller.
+    private static void Hints(UiPainter p, float ease, params (string What, Buttons[] Buttons)[] hints)
+    {
+        float S = p.S, x = 28 * S, middle = p.Height - 24 * S;
+        foreach (var (what, buttons) in hints)
+        {
+            foreach (var button in buttons)
+                x += p.GameButton(button, x, middle) + 4 * S;
+            p.Text(what, x + 4 * S, middle - p.LineHeight(UiTextSize.Small) / 2, Soft * ease, UiTextSize.Small);
+            x += p.Measure(what, UiTextSize.Small).X + 28 * S;
+        }
     }
 
     // A mod's inventory page, over the game's picture (its place; a phone: over the screen), on a dark ground in a frame.
@@ -357,8 +368,8 @@ internal sealed class RingScreen : ModHdScreen
             Circle(p, at, r, 2f * S, Color.White * ((0.6f + 0.4f * pulse) * ease));
         }
 
-        // the picture, sharp: the largest whole multiple of 16 pixels inside the disc
-        int px = Math.Max(16, (int)(r * 1.3f) / 16 * 16);
+        // the picture, sharp and as large as in the game, one step more for the chosen one
+        int unit = Math.Max(1, (int)(p.GameScale + 0.01f)), px = 16 * Math.Max(1, Math.Min(near > 0.5f ? unit + 1 : unit, (int)(r * 1.7f) / 16));
         var icon = e.Icon;
         if (icon != null)
             p.Image(icon, 0, new Rectangle((int)(at.X - px / 2f), (int)(at.Y - px / 2f), px, px));
@@ -374,15 +385,15 @@ internal sealed class RingScreen : ModHdScreen
         }
     }
 
-    // Link's equipment, pendants, crystals and counters, on the side of the window away from Link (and his ring):
-    // on the right when he is in the left half, on the left otherwise.
     private static float s_top;   // the highest a text may go (under the pagination)
 
-    // The equipment's column on the side away from Link (c: where he is), dx: the ring's slide.
-    private static void DrawEquipment(UiPainter p, Vector2 c, float dx, float ease)
+    private static float PanelWidth(float S) => (286 + 28) * S;
+
+    // Link's equipment, pendants, crystals and counters: a column always on the left, dx: the ring's slide.
+    private static void DrawEquipment(UiPainter p, float dx, float ease)
     {
         float S = p.S, w = 286 * S;
-        float x = (c.X < p.Width / 2f ? p.Width - w - 28 * S : 28 * S) + dx;
+        float x = 28 * S + dx;
         // (a phone, low for the size of its letters: no titles, the counters three a row; the Back button is under it)
         bool phone = p.Height < 620 * S;
         // no box: the texts straight on the darkened game

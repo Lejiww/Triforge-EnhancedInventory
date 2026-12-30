@@ -3,7 +3,7 @@ using Triforge.Api;
 namespace EnhancedInventory;
 
 /// <summary>
-/// Replaces the item menu: Start opens a ring of the items around Link, over the darkened game; turn it to choose
+/// Replaces the item menu: Start opens a ring of the items, over the darkened game; turn it to choose
 /// the item for Y (each bottle on its own), with Link's equipment, pendants, crystals and counters beside it; L / R
 /// turn to the other mods' inventory pages.
 /// Built on the modding API only (Player, Game.Items, Game.Items.Mods, the HD screens). Its options (the mods' menu): the
@@ -13,11 +13,11 @@ public sealed class EnhancedInventoryMod : Mod
 {
     public override string Id => "EnhancedInventory";
     public override string Name => "Enhanced inventory";
-    public override Version Version => new(1, 2, 2);
+    public override Version Version => new(1, 3, 0);
     public override string Author => "Triforge";
     public override string Website => "https://github.com/Lejiww/Triforge-EnhancedInventory";
     public override string Description =>
-        "Start opens a ring of your items around Link: turn it to choose the item for Y (each bottle apart), see your " +
+        "Start opens a ring of your items: turn it to choose the item for Y (each bottle apart), see your " +
         "equipment, pendants and crystals; L / R turn to the other mods' inventory pages. Replaces the game's item menu.";
 
     internal static ModContext Log;   // (for its screens, which have no mod at hand: its log)
@@ -60,7 +60,7 @@ public sealed class EnhancedInventoryMod : Mod
 
     private static ModMenu BuildMenu() => new ModMenu("Enhanced inventory", "The ring of items")
         .Toggle("Ring of items", () => Enabled, v => Enabled = v,
-            help: "On: Start opens the ring around Link. Off: Start opens the game's own item menu (the other mods' " +
+            help: "On: Start opens the ring. Off: Start opens the game's own item menu (the other mods' " +
                   "inventory pages are still there, turned with L / R).")
         .Choice("Animations", kSpeeds, () => Speed, i => Speed = i,
             help: "How fast the ring opens and closes and the pages slide: normal, twice as fast, or at once.",

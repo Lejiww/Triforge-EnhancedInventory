@@ -7,7 +7,9 @@ music, no map, no sprite.**
 
 Press **Start**: a ring of your items opens around Link, in place of the game's item menu. Turn it, press **A**, and the item is on Y.
 
-- **All your items at a glance**, the chosen one larger with its name.
+- **In the look of the game's own menu**: its boxes, its blinking cursor, its letters and its colors, in square, sharp pixels.
+- **All your items at a glance**, the chosen one in the cursor with its name in a box.
+- **In French with a French version of the game**, in English with the others.
 - **Each bottle apart**, with what it holds: no other menu to open.
 - **Your equipment beside the ring**: sword, shield, tunic, pendants, crystals, rupees, bombs, arrows, keys and pieces of heart.
 - **The items and the pages of your other mods** in the same place: L and R turn the pages.
@@ -64,8 +66,10 @@ says the rest.
 |---|---|
 | `src/EnhancedInventoryMod.cs` | the mod: Start opens the ring, the settings |
 | `src/RingScreen.cs` | the ring, the equipment beside it, the pages of the other mods |
+| `src/GameLook.cs` | the boxes, the cursor and the letters of the game's menu |
+| `src/Words.cs` | the ring's words, in English and in French |
 
-The pictures of the items come from the player's own game while it runs.
+The pictures of the items, the boxes and the letters come from the player's own game while it runs.
 
 
 ## Questions, bugs, ideas

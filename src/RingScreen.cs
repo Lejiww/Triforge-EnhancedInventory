@@ -8,9 +8,10 @@ using Buttons = Triforge.Api.Buttons;
 namespace EnhancedInventory;
 
 /// <summary>
-/// The ring: Link's items in a circle around him, drawn straight on the game (paused and evenly darkened, nothing
-/// else behind the items or the texts, so it stays part of the game's picture), the chosen one at the top, larger; turn it with left / right (the d-pad, the arrows, L / R, the wheel); A, Y, Start or a click
-/// puts the chosen item on Y and closes; B / Escape closes without a change. Beside it: the chosen item's name, Link's
+/// The ring: Link's items in a circle around him, over the paused and darkened game, in the look of the game's own item
+/// menu (<see cref="GameLook"/>: its boxes, its blinking cursor, its letters, its pixels). The chosen item is at the top,
+/// its name in a box above it; turn the ring with left / right (the d-pad, the arrows, L / R, the wheel); A, Y, Start or a
+/// click puts the chosen item on Y and closes; B / Escape closes without a change. Beside it, in boxes of their own: Link's
 /// equipment, pendants, crystals and counters. With the mods' inventory pages (Modding.Inventory), L / R turn from
 /// the ring to them and back, sliding, the pagination at the top. On a phone, for the fingers: an item touched goes on Y, a
 /// touch on the pagination's sides turns the pages.
@@ -21,8 +22,9 @@ internal sealed class RingScreen : ModHdScreen
     private sealed record Entry(ItemId Item, int Bottle, ModItemType Mod)
     {
         public ModImage Icon => Mod?.Icon ?? (Item == ItemId.Bottle ? Game.Items.Bottles[Bottle - 1].Icon : Game.Items[Item].Icon);
-        public string Name => Mod != null ? Mod.Name.Trim() : Item == ItemId.Bottle ? Game.Items.Bottles[Bottle - 1].Name : Game.Items[Item].Name;
-        public string Detail => Mod != null ? Mod.Mod?.Name ?? "Mod item" : Item == ItemId.Bottle ? $"Bottle {Bottle}" : "";
+        public string Name => Mod != null ? Mod.Name.Trim() : Words.NameOf(Item == ItemId.Bottle ? Game.Items.Bottles[Bottle - 1].Name : Game.Items[Item].Name);
+        // the title of the name's box: a mod's item says which mod it is of, a bottle its number
+        public string Title => Mod != null ? Mod.Mod?.Name ?? Words.Item : Item == ItemId.Bottle ? $"{Words.Bottle} {Bottle}" : Words.Item;
     }
 
     private readonly List<Entry> _entries = new();
@@ -32,6 +34,7 @@ internal sealed class RingScreen : ModHdScreen
     private double _lastTime = -1;
     private Buttons _prevHeld;
     private bool _done;
+    private double _movedAt;      // Age at the ring's last turn: the cursor shows at once, then blinks
     private double _closeAge;     // Age when it began to close (the ring going back into Link)
     private static float OpenTime => 0.34f * EnhancedInventoryMod.AnimationTime;
     private static float CloseTime => 0.26f * EnhancedInventoryMod.AnimationTime;
@@ -164,6 +167,7 @@ internal sealed class RingScreen : ModHdScreen
     private void Turn(int step)
     {
         _sel += step;
+        _movedAt = Age;
         Game.Sound.PlayEffect(SoundEffect.MenuCursor);
     }
 
@@ -192,46 +196,30 @@ internal sealed class RingScreen : ModHdScreen
 
     // ---------------------------------------------------------------- drawing
 
-    private static readonly Color Soft = new(200, 200, 210);   // the texts that matter less, still light
+    // All of it in the game's pixels: u window pixels each.
+    private const int Margin = 6;                         // between the window's edge and the boxes
+    private const int NameTilesWide = 18, NameTilesHigh = 4;
+    private const int PanelTilesWide = 12;
+    private const float Spacing = 23;                     // from an item to the next, along the ring
+    private const float LeastRadius = 42;
+
+    private Rectangle _pagination;   // where a finger turns the pages: its left half back, its right half on
 
     public override void Draw(UiPainter p)
     {
-        float S = p.S;
+        int u = GameLook.Unit(p);
         double dt = _lastTime < 0 ? 0 : Math.Clamp(p.Time - _lastTime, 0, 0.1);
         _lastTime = p.Time;
         _turn += (_sel - _turn) * (float)Math.Min(1, dt * 14);
 
-        // Opening: the ring comes out of Link, growing and spinning; closing: the same backward, into him.
+        // Opening: the ring comes out of Link, growing and spinning, the boxes from the window's edges; closing: backward.
         float t = _done ? 1 - MathF.Min(1, (float)(Age - _closeAge) / CloseTime) : MathF.Min(1, (float)Age / OpenTime);
         float grow = 1 - (1 - t) * (1 - t) * (1 - t);
-        float spin = -(1 - grow) * MathF.Tau * 0.75f;   // three quarters of a turn, slowing down as it opens
-        float ease = MathF.Min(1, t * 1.6f);            // the items, texts and dark fade in a little faster
+        float ease = MathF.Min(1, t * 1.6f);            // the pictures and the dark come a little faster
 
-        // A wheel: every item on it, always in sight (it grows with their number), the chosen one at the "home" place.
-        int n = _entries.Count, shown = Math.Max(n, 1);
-        float slot = 30 * S, big = 40 * S;
-        float full = MathF.Max(MathF.Max(124 * S, 44 * p.GameScale), shown * (2 * slot + 8 * S) / MathF.Tau);
-        float stepAngle = MathF.Tau / shown;
-
-        // the middle: always Link, wherever he is on the screen
-        var (lx, ly) = Game.Link.PictureCenter;
-        var c = p.GamePoint(lx, ly);
-        // Near an edge the ring gets smaller to stay in the window (down to 70 %); past that it goes out of the
-        // window on that side. The chosen item is always at the ring's top, its name above it (inside the ring when there is
-        // no room above); with Link too high on the screen for that, at its bottom, right under him: never aslant, a
-        // place that changed with where he stands was looked for each time.
-        s_top = Game.Items.Inventory.Pages.Count > 0 ? 58 * S : 8 * S;   // the chosen item's name below the pagination
-        float room = MathF.Min(MathF.Min(c.X, p.Width - c.X), MathF.Min(c.Y - s_top, p.Height - c.Y)) - big - 8 * S;
-        float radius = Math.Clamp(room, full * 0.7f, full);
-        bool below = c.Y - s_top < radius + big && p.Height - c.Y > c.Y - s_top;
-        float words = p.LineHeight(UiTextSize.Large) + p.LineHeight(UiTextSize.Small);
-        bool inside = !below && c.Y - s_top < radius + big + words + 10 * S;
-        float home = below ? MathF.PI / 2 : -MathF.PI / 2;
-        float way = below ? -1 : 1;   // (right always brings the item on the right)
-        radius *= grow;
-
-        // the game darkened evenly: the white texts stand out on it, nothing else behind the ring or the texts
         p.Fill(new Rectangle(0, 0, p.Width, p.Height), Color.Black * (EnhancedInventoryMod.Darkness / 100f * ease));
+        float alpha = p.Alpha;
+        p.Alpha = alpha * ease;
 
         // the pages: the one coming in from the side of the turn, the one before going out the other side
         var pages = Game.Items.Inventory.Pages;
@@ -242,226 +230,216 @@ internal sealed class RingScreen : ModHdScreen
         float inX = _pageWay * (1 - slide) * p.Width, outX = -_pageWay * slide * p.Width;
         bool outgoing = slide < 1 && _fromPage != _page;
         if (outgoing && _fromPage > 0 && _fromPage <= pages.Count)
-            DrawPage(p, pages[_fromPage - 1], outX, ease);
+            DrawPage(p, pages[_fromPage - 1], outX);
         if (_page > 0)
-            DrawPage(p, pages[_page - 1], inX, ease);
-        if (_page != 0 && !(outgoing && _fromPage == 0))
-        {
-            DrawPagination(p, pages, ease);
-            if (!p.Touching)
-                p.Text("L R  Pages        B  Close", 28 * S, p.Height - 34 * S, Soft * ease, UiTextSize.Small);
-            return;
-        }
-        // the ring, sliding as a page (and fading: its texts stay in the window)
-        var link = c;
-        c.X += _page == 0 ? inX : outX;
-        float ringAlpha = p.Alpha;
-        p.Alpha = ringAlpha * (_page == 0 ? slide : 1 - slide);
-
-        _hits.Clear();
-        var dir = new Vector2(MathF.Cos(home), MathF.Sin(home));
-        if (n == 0)
-        {
-            NameAt(p, c + dir * (radius + 12 * S), dir, "No item yet", "", ease);
-        }
-        else
-        {
-            // the slots, the one at the top (the chosen one) drawn last, over its neighbours
-            var order = new List<(float depth, int k)>();
-            int first = (int)MathF.Floor(_turn - n / 2f) + 1;
-            for (int k = first; k < first + n; k++)
-                order.Add((MathF.Abs(k - _turn), k));
-            order.Sort((x, y) => y.depth.CompareTo(x.depth));
-            foreach (var (depth, k) in order)
-            {
-                int i = Index(k);
-                float a = home + spin + way * (k - _turn) * stepAngle * grow;
-                var at = c + new Vector2(MathF.Cos(a), MathF.Sin(a)) * radius;
-                float near = MathF.Max(0, 1 - depth);       // 1 at the home place
-                float r = (slot + (big - slot) * near) * (0.25f + 0.75f * grow);
-                bool chosen = Index(_sel) == i && depth < 0.5f && t >= 1;
-                _hits.Add((at, r + 4 * S, k));
-                DrawSlot(p, at, r, _entries[i], chosen, i == _equipped, near, ease);
-            }
-
-            // the chosen item's name beyond it (or under it, inside the ring), straight on the darkened game
-            var e = _entries[Index(_sel)];
-            string detail = e.Detail + (Index(_sel) == _equipped ? (e.Detail.Length > 0 ? "  •  " : "") + "on Y" : "");
-            NameAt(p, c + dir * (inside ? radius - big - 4 * S : radius + big + 10 * S), inside ? -dir : dir, e.Name, detail, ease);
-        }
-
-        if (EnhancedInventoryMod.ShowEquipment)
-            DrawEquipment(p, link, c.X - link.X, ease);
-        p.Alpha = ringAlpha;
-
+            DrawPage(p, pages[_page - 1], inX);
+        if (_page == 0 || outgoing && _fromPage == 0)
+            DrawRing(p, _page == 0 ? inX : outX, grow, t >= 1, pages.Count > 0);
         if (pages.Count > 0)
-            DrawPagination(p, pages, ease);
-        if (p.Touching)   // (beside the Back button)
-            p.Text(n == 0 ? "" : "Touch an item to put it on Y", 80 * S + p.Measure("Back", UiTextSize.Normal).X + 66 * S, p.Height - 32 * S - p.LineHeight(UiTextSize.Small) / 2, Soft * ease, UiTextSize.Small);
-        else
-            p.Text("← →  Turn        A  Use on Y        B  Close" + (pages.Count > 0 ? "        L R  Pages" : ""), 28 * S, p.Height - 34 * S, Soft * ease, UiTextSize.Small);
+            DrawPagination(p, pages);
+        DrawHints(p, pages.Count > 0);
+        p.Alpha = alpha;
     }
 
-    // A mod's inventory page, over the game's picture (its place; a phone: over the screen), on a dark ground in a frame.
-    private static void DrawPage(UiPainter p, InventoryPage page, float dx, float ease)
-    {
-        float saved = p.Alpha;
-        p.Alpha = saved * ease;
-        var v = p.GameView;
-        if (p.Touching)   // a phone: the whole screen, whatever the picture's width, from the way back's edge to the other side's
-            v = new Rectangle((int)(44 * p.S), v.Y, (int)(p.Width - 88 * p.S), v.Height);
-        int top = (int)(56 * p.S);   // under the pagination
-        var area = new Rectangle((int)(v.X + dx), top, v.Width, p.Height - top - (int)((p.Touching ? 64 : 48) * p.S));
-        p.Fill(area, new Color(8, 8, 16) * 0.92f);
-        p.Frame(area, UiTheme.Gold * 0.6f, 1);
-        int m = (int)(8 * p.GameScale);
-        try { page.Draw(p, new Rectangle(area.X + m, area.Y + m, area.Width - 2 * m, area.Height - 2 * m)); }
-        catch (Exception ex) { EnhancedInventoryMod.Log?.LogError($"inventory page {page.Title}", ex); }
-        p.Alpha = saved;
-    }
+    // The height the line of the buttons takes at the window's foot (a phone: the Back button's), in window pixels.
+    private static float Foot(UiPainter p) => p.Touching ? 64 * p.S : 20 * GameLook.Unit(p);
 
-    private Rectangle _pagination;   // where a finger turns the pages: its left half back, its right half on
+    // The height the pagination takes at the window's top.
+    private static float Head(UiPainter p) => 26 * GameLook.Unit(p);
 
-    // The pagination at the top: the ring first, then the mods' pages.
-    private void DrawPagination(UiPainter p, IReadOnlyList<InventoryPage> pages, float ease)
+    // The ring's page: the name's box, the items, the boxes beside them; dx: its slide.
+    private void DrawRing(UiPainter p, float dx, float grow, bool open, bool paged)
     {
-        var titles = new List<string> { "Items" };
-        foreach (var page in pages)
-            titles.Add(page.Title);
-        Game.Items.Inventory.DrawPagination(p, p.Width / 2f, 30 * p.S, 2 * p.S, _page, titles, ease);
-        _pagination = new Rectangle((int)(p.Width / 2f - 200 * p.S), 0, (int)(400 * p.S), (int)(58 * p.S));
-    }
+        int u = GameLook.Unit(p), n = _entries.Count;
+        float top = paged ? Head(p) : Margin * u, foot = p.Height - Foot(p);
+        float nameHigh = NameTilesHigh * 8 * u, panelWide = (PanelTilesWide * 8 + 2 * Margin) * u;
+        bool panel = EnhancedInventoryMod.ShowEquipment;
 
-    // The chosen item's name (and its detail under it) from a point on, kept in the window: above it when dir points up,
-    // below it when down.
-    private static void NameAt(UiPainter p, Vector2 at, Vector2 dir, string name, string detail, float ease)
-    {
-        float S = p.S, lh = p.LineHeight(UiTextSize.Large), dh = detail.Length > 0 ? p.LineHeight(UiTextSize.Small) : 0;
-        float w = MathF.Max(p.Measure(name, UiTextSize.Large).X, detail.Length > 0 ? p.Measure(detail, UiTextSize.Small).X : 0);
-        float h = lh + dh;
-        float top = dir.Y < 0 ? at.Y - h : at.Y;
-        float cx = Math.Clamp(at.X, w / 2 + 12 * S, Math.Max(w / 2 + 12 * S, p.Width - w / 2 - 12 * S));
-        top = Math.Clamp(top, s_top, Math.Max(s_top, p.Height - h - 44 * S));
-        p.TextCentered(name, cx, top, Color.White * ease, UiTextSize.Large);
-        if (detail.Length > 0)
-            p.TextCentered(detail, cx, top + lh, Soft * ease, UiTextSize.Small);
-    }
+        // The ring stays whole in the window, under the name's box and clear of the boxes beside it: as near to Link as
+        // that lets it be. The boxes are on the side away from him.
+        var (lx, ly) = Game.Link.PictureCenter;
+        var link = p.GamePoint(lx, ly);
+        bool panelRight = link.X < p.Width / 2f;
+        float left = panel && !panelRight ? panelWide : 0, right = p.Width - (panel && panelRight ? panelWide : 0);
+        float ringTop = top + nameHigh + 2 * u;
+        float reach = 17 * u;   // an item with the cursor around it
+        float room = MathF.Min(right - left, foot - ringTop) / 2 - reach;
+        float full = MathF.Min(MathF.Max(LeastRadius, n * Spacing / MathF.Tau) * u, MathF.Max(room, 16 * u));
+        var c = new Vector2(Between(link.X, left + full + reach, right - full - reach),
+                            Between(link.Y, ringTop + full + reach, foot - full - reach));
 
-    private static void DrawSlot(UiPainter p, Vector2 at, float r, Entry e, bool chosen, bool onY, float near, float ease)
-    {
-        float S = p.S;
-        // nothing behind the picture: only a thin white circle around the chosen one, beating softly
-        if (chosen)
+        // the items, the chosen one at the top
+        _hits.Clear();
+        float spin = -(1 - grow) * MathF.Tau * 0.75f, radius = full * grow;
+        Vector2? onY = null;
+        int first = (int)MathF.Floor(_turn - n / 2f) + 1;
+        for (int k = first; k < first + n; k++)
         {
-            float pulse = 0.5f + 0.5f * MathF.Sin((float)p.Time * 4);
-            Circle(p, at, r, 2f * S, Color.White * ((0.6f + 0.4f * pulse) * ease));
+            int i = Index(k);
+            float a = -MathF.PI / 2 + spin + (k - _turn) * MathF.Tau / n * grow;
+            var at = c + new Vector2(MathF.Cos(a), MathF.Sin(a)) * radius;
+            at.X += dx;
+            _hits.Add((at, 11 * u, k));
+            GameLook.Draw(p, _entries[i].Icon, at.X - 8 * u, at.Y - 8 * u);
+            if (i == _equipped)
+                onY = at;
         }
+        // the menu's cursor, blinking as the menu's does: 16 frames on, 16 off
+        if (n > 0 && open && MathF.Abs(_turn - _sel) < 0.5f && ((int)((Age - _movedAt) * 60) & 16) == 0)
+            GameLook.Cursor(p, c.X + dx, c.Y - radius);
+        if (onY is { } mark)
+            DrawYButton(p, mark.X + 10 * u, mark.Y - 10 * u);
 
-        // the picture, sharp: the largest whole multiple of 16 pixels inside the disc
-        int px = Math.Max(16, (int)(r * 1.3f) / 16 * 16);
-        var icon = e.Icon;
-        if (icon != null)
-            p.Image(icon, 0, new Rectangle((int)(at.X - px / 2f), (int)(at.Y - px / 2f), px, px));
+        // the chosen item's name, in its box coming down from the top
+        string name = n == 0 ? Words.NoItem : _entries[Index(_sel)].Name;
+        string title = n == 0 ? Words.Item : _entries[Index(_sel)].Title;
+        int wide = Math.Max(NameTilesWide, (GameLook.Letters(name).Width + 24 + 7) / 8);
+        float half = wide * 4 * u;
+        float nx = Between(c.X, left + half + 2 * u, right - half - 2 * u) + dx, ny = top - (1 - grow) * (top + nameHigh);
+        TitledBox(p, nx - half, ny, wide, NameTilesHigh, GameLook.ItemBox, title);
+        GameLook.LettersCentered(p, name, nx, ny + 9 * u);
 
-        if (onY)
+        if (panel)
         {
-            var b = at + new Vector2(r * 0.72f, -r * 0.72f);
-            // the controller's own Y button: green (Super Famicom / PAL colors), a darker rim, a white letter
-            p.Disc(b, 11 * S, new Color(14, 60, 30) * ease);
-            p.Disc(b, 9.5f * S, new Color(46, 154, 78) * ease);
-            p.Disc(b + new Vector2(-2.5f * S, -2.5f * S), 4.5f * S, new Color(255, 255, 255) * (0.18f * ease));   // a shine
-            p.TextCentered("Y", b.X, b.Y - p.LineHeight(UiTextSize.Small) / 2, Color.White * ease, UiTextSize.Small);
+            float away = (1 - grow) * panelWide;
+            DrawPanel(p, (panelRight ? right + Margin * u + away : Margin * u - away) + dx, top, foot);
         }
     }
 
-    // Link's equipment, pendants, crystals and counters, on the side of the window away from Link (and his ring):
-    // on the right when he is in the left half, on the left otherwise.
-    private static float s_top;   // the highest a text may go (under the pagination)
+    // v kept between two bounds; the middle of them when there is no room between.
+    private static float Between(float v, float low, float high) => low > high ? (low + high) / 2 : Math.Clamp(v, low, high);
 
-    // The equipment's column on the side away from Link (c: where he is), dx: the ring's slide.
-    private static void DrawEquipment(UiPainter p, Vector2 c, float dx, float ease)
+    // The Y button on the item that is on Y, centered on (x, y).
+    private static void DrawYButton(UiPainter p, float x, float y)
     {
-        float S = p.S, w = 286 * S;
-        float x = (c.X < p.Width / 2f ? p.Width - w - 28 * S : 28 * S) + dx;
-        // (a phone, low for the size of its letters: no titles, the counters three a row; the Back button is under it)
-        bool phone = p.Height < 620 * S;
-        // no box: the texts straight on the darkened game
-        float tx = x + 18 * S, ty = (phone ? 16 : 44) * S;
+        int u = GameLook.Unit(p);
+        var button = Game.Graphics.Buttons[Buttons.Y].Picture;
+        GameLook.Draw(p, button, x - button.FrameWidth * u / 2f, y - button.FrameHeight * u / 2f);
+    }
 
-        p.Text(Game.World.Name.ToUpperInvariant(), tx, ty, Soft * ease, UiTextSize.Small);
-        ty += p.LineHeight(UiTextSize.Small) + 10 * S;
+    // A box of the menu with its title on the frame, as the game's "ITEM".
+    private static void TitledBox(UiPainter p, float x, float y, int wide, int high, int palette, string title)
+    {
+        GameLook.Box(p, x, y, wide, high, palette);
+        if (title.Length > wide - 2)
+            title = title[..(wide - 2)].TrimEnd();
+        GameLook.Draw(p, GameLook.Capitals(title), x + 8 * GameLook.Unit(p), y);
+    }
 
-        void Title(string text)
-        {
-            if (phone)
-                return;
-            p.Text(text, tx, ty, Color.White * ease, UiTextSize.Normal);
-            ty += p.LineHeight(UiTextSize.Normal) + 4 * S;
-        }
-        Title("Equipment");
-        foreach (var eq in new[] { Equipment.Sword, Equipment.Shield, Equipment.Armor, Equipment.Gloves, Equipment.Boots,
-                                   Equipment.Flippers, Equipment.MoonPearl })
-        {
-            int level = Game.Items[eq].Level;
-            if (level == 0 && eq is not (Equipment.Sword or Equipment.Shield or Equipment.Armor))
-                continue;
-            int size = Math.Max(16, (int)(34 * S) / 16 * 16);
-            if (level > 0 || eq == Equipment.Armor)
-                p.Image(Game.Items[eq].Icon, 0, new Rectangle((int)tx, (int)ty, size, size));
-            p.Text(Game.Items[eq].Name, tx + size + 12 * S, ty + (size - p.LineHeight(UiTextSize.Normal)) / 2,
-                   (level > 0 || eq == Equipment.Armor ? Color.White : Soft * 0.55f) * ease);
-            ty += size + 2 * S;
-        }
+    // Link's equipment, pendants, crystals and counters: a box each, one under the other, from x on.
+    private static void DrawPanel(UiPainter p, float x, float top, float foot)
+    {
+        const int EquipmentHigh = 7, PendantsHigh = 4, CrystalsHigh = 5;
+        bool inDungeon = Game.World.CurrentDungeon != null;   // (a row more, for its keys)
+        int CountersHigh = inDungeon ? 6 : 5, u = GameLook.Unit(p);
+        float high = (EquipmentHigh + PendantsHigh + CrystalsHigh + CountersHigh) * 8 * u;
+        float gap = Math.Clamp((foot - top - high) / 3, 0, 4 * u), y = top;
+        void Picture(ModImage image, float px, float py) => GameLook.Draw(p, image, x + px * u, y + py * u);
 
-        ty += 8 * S;
-        // pendants and crystals: the game's own pictures (in color when owned, else their empty places)
-        int k2 = Math.Max(1, (int)(2 * S + 0.25f));   // whole-pixel enlargement
-        Title("Pendants");
-        var pendants = Game.Items.Pendants.OrderBy(q => q.Bit).ToList();   // the game's box's order
-        for (int i = 0; i < 3; i++)
-            p.Image(pendants[i].Icon, 0, new Rectangle((int)(tx + i * (16 * k2 + 10 * S)), (int)ty, 16 * k2, 16 * k2));
-        ty += 16 * k2 + 12 * S;
+        TitledBox(p, x, y, PanelTilesWide, EquipmentHigh, GameLook.EquipmentBox, Words.Equipment);
+        var worn = new[] { Equipment.Sword, Equipment.Shield, Equipment.Armor };
+        for (int i = 0; i < worn.Length; i++)
+            if (Game.Items[worn[i]].Level > 0 || worn[i] == Equipment.Armor)
+                Picture(Game.Items[worn[i]].Icon, 12 + i * 28, 10);
+        var owned = new[] { Equipment.Gloves, Equipment.Boots, Equipment.Flippers, Equipment.MoonPearl };
+        for (int i = 0; i < owned.Length; i++)
+            if (Game.Items[owned[i]].Level > 0)
+                Picture(Game.Items[owned[i]].Icon, 10 + i * 20, 30);
+        y += EquipmentHigh * 8 * u + gap;
 
-        Title("Crystals");
-        var crystals = Game.Items.Crystals.OrderBy(q => q.Bit).ToList();   // the game's box's order
-        for (int i = 0; i < 7; i++)
+        // (the game's own pictures: in color when Link has them, else their empty places)
+        TitledBox(p, x, y, PanelTilesWide, PendantsHigh, GameLook.EquipmentBox, Words.Pendants);
+        int at = 0;
+        foreach (var pendant in Game.Items.Pendants.OrderBy(q => q.Bit))
+            Picture(pendant.Icon, 12 + at++ * 28, 8);
+        y += PendantsHigh * 8 * u + gap;
+
+        TitledBox(p, x, y, PanelTilesWide, CrystalsHigh, GameLook.EquipmentBox, Words.Crystals);
+        at = 0;
+        foreach (var crystal in Game.Items.Crystals.OrderBy(q => q.Bit))
         {
             // two rows, as the game's box (4 then 3)
-            float cx = tx + (i < 4 ? i : i - 4 + 0.5f) * (16 * k2 + 8 * S), cy = ty + (i < 4 ? 0 : 8 * k2 + 6 * S);
-            p.Image(crystals[i].Icon, 0, new Rectangle((int)cx, (int)cy, 16 * k2, 8 * k2));
+            Picture(crystal.Icon, at < 4 ? 10 + at * 20 : 20 + (at - 4) * 20, at < 4 ? 10 : 22);
+            at++;
         }
-        ty += 16 * k2 + 6 * S + 8 * S;
+        y += CrystalsHigh * 8 * u + gap;
 
-        // the counters, side by side, each with the game's own picture of it (the HUD's, the item menu's heart)
-        int cols = phone ? 3 : 2;
-        float rowH = 16 * k2 + 6 * S, colW = (w - (phone ? 0 : 36) * S) / cols;
-        int n = 0;
-        void Counter(ModImage icon, int iw, int ih, string value)
+        // the counters, each with the game's own picture of it
+        GameLook.Box(p, x, y, PanelTilesWide, CountersHigh, GameLook.EquipmentBox);
+        void Counter(ModImage icon, string value, int px, int py)
         {
-            float cx = tx + n % cols * colW, cy = ty + n / cols * rowH;
-            p.Image(icon, 0, new Rectangle((int)(cx + (16 - iw) * k2 / 2f), (int)(cy + (16 - ih) * k2 / 2f), iw * k2, ih * k2));
-            p.Text(value, cx + 16 * k2 + (phone ? 6 : 10) * S, cy + (16 * k2 - p.LineHeight(UiTextSize.Normal)) / 2, Color.White * ease);
-            n++;
+            Picture(icon, px + (16 - icon.FrameWidth) / 2, py - icon.FrameHeight / 2);
+            Picture(GameLook.Capitals(value), px + 17, py - 4);
         }
-        Counter(Game.Items.RupeeIcon, 8, 8, Game.Link.Rupees.ToString());
-        Counter(Game.Items.BombIcon, 16, 8, Game.Link.Bombs.ToString());
-        Counter(Game.Items.ArrowIcon, 16, 8, Game.Link.Arrows.ToString());
-        if (Game.World.CurrentDungeon != null)
-            Counter(Game.Items.KeyIcon, 8, 8, Game.Link.Keys.ToString());
-        Counter(Game.Items.HeartPieceIcon, 16, 16, $"{Game.Link.HeartPieces} / 4");
+        Counter(Game.Items.RupeeIcon, Game.Link.Rupees.ToString(), 6, 13);
+        Counter(Game.Items.ArrowIcon, Game.Link.Arrows.ToString(), 6, 26);
+        if (inDungeon)
+            Counter(Game.Items.KeyIcon, Game.Link.Keys.ToString(), 6, 37);
+        Counter(Game.Items.BombIcon, Game.Link.Bombs.ToString(), 48, 13);
+        Counter(Game.Items.HeartPieceIcon, $"{Game.Link.HeartPieces}/4", 48, 26);
     }
 
-    // A thin circle, as short lines.
-    private static void Circle(UiPainter p, Vector2 c, float r, float width, Color color)
+    // A mod's inventory page in a box of the menu's.
+    private static void DrawPage(UiPainter p, InventoryPage page, float dx)
     {
-        int seg = Math.Clamp((int)(r / 3), 24, 160);
-        var prev = c + new Vector2(r, 0);
-        for (int i = 1; i <= seg; i++)
+        int u = GameLook.Unit(p), tile = 8 * u;
+        var view = p.GameView;
+        if (p.Touching)   // a phone: the whole screen, whatever the picture's width, from the way back's edge to the other side's
+            view = new Rectangle((int)(44 * p.S), view.Y, (int)(p.Width - 88 * p.S), view.Height);
+        float top = Head(p), foot = p.Height - Foot(p);
+        int wide = Math.Max(3, view.Width / tile), high = Math.Max(3, (int)(foot - top) / tile);
+        float x = view.X + (view.Width - wide * tile) / 2 + dx;
+        GameLook.Box(p, x, top, wide, high, GameLook.ItemBox);
+        try { page.Draw(p, new Rectangle((int)x + tile, (int)top + tile, (wide - 2) * tile, (high - 2) * tile)); }
+        catch (Exception ex) { EnhancedInventoryMod.Log?.LogError($"inventory page {page.Title}", ex); }
+    }
+
+    // The pagination at the top: the ring first, then the mods' pages; the page's title between the L and R buttons, a mark a page under it.
+    private void DrawPagination(UiPainter p, IReadOnlyList<InventoryPage> pages)
+    {
+        int u = GameLook.Unit(p), count = pages.Count + 1;
+        float cx = p.Width / 2f;
+        string title = _page == 0 ? Words.ItemsPage : pages[_page - 1].Title;
+        float half = MathF.Max(GameLook.Letters(title).Width / 2f + 8, 36) * u;
+        GameLook.LettersCentered(p, title, cx, 1 * u);
+        GameLook.Draw(p, Game.Items.Inventory.ShoulderButton(Buttons.L), cx - half - 16 * u, 5 * u);
+        GameLook.Draw(p, Game.Items.Inventory.ShoulderButton(Buttons.R), cx + half, 5 * u);
+        for (int i = 0; i < count; i++)
         {
-            float a = i * MathF.Tau / seg;
-            var next = c + new Vector2(MathF.Cos(a), MathF.Sin(a)) * r;
-            p.Line(prev, next, width, color);
-            prev = next;
+            float x = MathF.Round(cx + ((i - (count - 1) / 2f) * 8 - 2) * u);
+            p.Fill(new Rectangle((int)x - u, 18 * u, 6 * u, 6 * u), Color.Black);
+            p.Fill(new Rectangle((int)x, 19 * u, 4 * u, 4 * u), i == _page ? Canvas.Gold : Canvas.Grey);
         }
+        _pagination = new Rectangle((int)(cx - half - 24 * u), 0, (int)(2 * half + 48 * u), (int)MathF.Max(26 * u, 44 * p.S));
+    }
+
+    // What the buttons do, at the window's foot.
+    private void DrawHints(UiPainter p, bool paged)
+    {
+        int u = GameLook.Unit(p);
+        float y = p.Height - Foot(p) + 2 * u, middle = y + 8 * u;
+        if (p.Touching)   // (beside the Back button)
+        {
+            if (_page == 0 && _entries.Count > 0)
+                GameLook.LettersCentered(p, Words.Touch, p.Width / 2f, p.Height - 40 * p.S);
+            return;
+        }
+        float x = Margin * u;
+        void Hint(string what, params Buttons[] buttons)
+        {
+            foreach (var button in buttons)
+                x += p.GameButton(button, x, middle) + 2 * u;
+            var words = GameLook.Letters(what);
+            GameLook.Draw(p, words, x + u, y);
+            x += (words.Width + 12) * u;
+        }
+        if (_page == 0 && _entries.Count > 0)
+        {
+            Hint(Words.Turn, Buttons.Left, Buttons.Right);
+            Hint(Words.Take, Buttons.A);
+        }
+        Hint(Words.Close, Buttons.B);
+        if (paged)
+            Hint(Words.Pages, Buttons.L, Buttons.R);
     }
 }

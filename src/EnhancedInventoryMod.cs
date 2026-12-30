@@ -13,7 +13,7 @@ public sealed class EnhancedInventoryMod : Mod
 {
     public override string Id => "EnhancedInventory";
     public override string Name => "Enhanced inventory";
-    public override Version Version => new(1, 2, 2);
+    public override Version Version => new(1, 3, 0);
     public override string Author => "Triforge";
     public override string Website => "https://github.com/Lejiww/Triforge-EnhancedInventory";
     public override string Description =>

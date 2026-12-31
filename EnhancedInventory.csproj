@@ -7,7 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <None Include="Content\**\*;Data\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Content\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <Import Project="Triforge.Mod.targets" />

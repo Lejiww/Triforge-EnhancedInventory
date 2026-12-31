@@ -22,7 +22,7 @@ internal sealed class RingScreen : ModHdScreen
     {
         public ModImage Icon => Mod?.Icon ?? (Item == ItemId.Bottle ? Game.Items.Bottles[Bottle - 1].Icon : Game.Items[Item].Icon);
         public string Name => Mod != null ? Mod.Name.Trim() : Item == ItemId.Bottle ? Game.Items.Bottles[Bottle - 1].Name : Game.Items[Item].Name;
-        public string Detail => Mod != null ? Mod.Mod?.Name ?? "Mod item" : Item == ItemId.Bottle ? $"Bottle {Bottle}" : "";
+        public string Detail => Mod != null ? Mod.Mod?.Name ?? PrototypeText.Get("Mod item") : Item == ItemId.Bottle ? PrototypeText.BottleName(Bottle) : "";
     }
 
     private readonly List<Entry> _entries = new();
@@ -245,7 +245,7 @@ internal sealed class RingScreen : ModHdScreen
         {
             DrawPagination(p, pages, ease);
             if (!p.Touching)
-                Hints(p, ease, ("Pages", new[] { Buttons.L, Buttons.R }), ("Close", new[] { Buttons.B }));
+                Hints(p, ease, (PrototypeText.Get("Pages"), new[] { Buttons.L, Buttons.R }), (PrototypeText.Get("Close"), new[] { Buttons.B }));
             return;
         }
         // the ring, sliding as a page (and fading: its texts stay in the window)
@@ -258,7 +258,7 @@ internal sealed class RingScreen : ModHdScreen
         var dir = new Vector2(MathF.Cos(home), MathF.Sin(home));
         if (n == 0)
         {
-            NameAt(p, c + dir * (radius + 12 * S), dir, "No item yet", "", ease);
+            NameAt(p, c + dir * (radius + 12 * S), dir, PrototypeText.Get("No item yet"), "", ease);
         }
         else
         {
@@ -282,7 +282,7 @@ internal sealed class RingScreen : ModHdScreen
 
             // the chosen item's name beyond it (or under it, inside the ring), straight on the darkened game
             var e = _entries[Index(_sel)];
-            string detail = e.Detail + (Index(_sel) == _equipped ? (e.Detail.Length > 0 ? "  •  " : "") + "on Y" : "");
+            string detail = e.Detail + (Index(_sel) == _equipped ? (e.Detail.Length > 0 ? "  •  " : "") + PrototypeText.Get("on Y") : "");
             NameAt(p, c + dir * (radius + big + 10 * S), dir, e.Name, detail, ease);
         }
 
@@ -293,11 +293,11 @@ internal sealed class RingScreen : ModHdScreen
         if (pages.Count > 0)
             DrawPagination(p, pages, ease);
         if (p.Touching)   // (beside the Back button)
-            p.Text(n == 0 ? "" : "Touch an item to put it on Y", 80 * S + p.Measure("Back", UiTextSize.Normal).X + 66 * S, p.Height - 32 * S - p.LineHeight(UiTextSize.Small) / 2, Soft * ease, UiTextSize.Small);
+            p.Text(n == 0 ? "" : PrototypeText.Get("Touch an item to put it on Y"), 80 * S + p.Measure("Back", UiTextSize.Normal).X + 66 * S, p.Height - 32 * S - p.LineHeight(UiTextSize.Small) / 2, Soft * ease, UiTextSize.Small);
         else if (pages.Count > 0)
-            Hints(p, ease, ("Turn", new[] { Buttons.Left, Buttons.Right }), ("Use on Y", new[] { Buttons.A }), ("Close", new[] { Buttons.B }), ("Pages", new[] { Buttons.L, Buttons.R }));
+            Hints(p, ease, (PrototypeText.Get("Turn"), new[] { Buttons.Left, Buttons.Right }), (PrototypeText.Get("Use on Y"), new[] { Buttons.A }), (PrototypeText.Get("Close"), new[] { Buttons.B }), (PrototypeText.Get("Pages"), new[] { Buttons.L, Buttons.R }));
         else
-            Hints(p, ease, ("Turn", new[] { Buttons.Left, Buttons.Right }), ("Use on Y", new[] { Buttons.A }), ("Close", new[] { Buttons.B }));
+            Hints(p, ease, (PrototypeText.Get("Turn"), new[] { Buttons.Left, Buttons.Right }), (PrototypeText.Get("Use on Y"), new[] { Buttons.A }), (PrototypeText.Get("Close"), new[] { Buttons.B }));
     }
 
     // What the buttons do, at the window's foot, each one as it is on the player's own controller.
@@ -336,7 +336,7 @@ internal sealed class RingScreen : ModHdScreen
     // The pagination at the top: the ring first, then the mods' pages.
     private void DrawPagination(UiPainter p, IReadOnlyList<InventoryPage> pages, float ease)
     {
-        var titles = new List<string> { "Items" };
+        var titles = new List<string> { PrototypeText.Get("Items") };
         foreach (var page in pages)
             titles.Add(page.Title);
         Game.Items.Inventory.DrawPagination(p, p.Width / 2f, 30 * p.S, 2 * p.S, _page, titles, ease);
@@ -409,7 +409,7 @@ internal sealed class RingScreen : ModHdScreen
             p.Text(text, tx, ty, Color.White * ease, UiTextSize.Normal);
             ty += p.LineHeight(UiTextSize.Normal) + 4 * S;
         }
-        Title("Equipment");
+        Title(PrototypeText.Get("Equipment"));
         foreach (var eq in new[] { Equipment.Sword, Equipment.Shield, Equipment.Armor, Equipment.Gloves, Equipment.Boots,
                                    Equipment.Flippers, Equipment.MoonPearl })
         {
@@ -427,13 +427,13 @@ internal sealed class RingScreen : ModHdScreen
         ty += 8 * S;
         // pendants and crystals: the game's own pictures (in color when owned, else their empty places)
         int k2 = Math.Max(1, (int)(2 * S + 0.25f));   // whole-pixel enlargement
-        Title("Pendants");
+        Title(PrototypeText.Get("Pendants"));
         var pendants = Game.Items.Pendants.OrderBy(q => q.Bit).ToList();   // the game's box's order
         for (int i = 0; i < 3; i++)
             p.Image(pendants[i].Icon, 0, new Rectangle((int)(tx + i * (16 * k2 + 10 * S)), (int)ty, 16 * k2, 16 * k2));
         ty += 16 * k2 + 12 * S;
 
-        Title("Crystals");
+        Title(PrototypeText.Get("Crystals"));
         var crystals = Game.Items.Crystals.OrderBy(q => q.Bit).ToList();   // the game's box's order
         for (int i = 0; i < 7; i++)
         {

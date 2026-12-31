@@ -12,7 +12,7 @@ namespace EnhancedInventory;
 public sealed class EnhancedInventoryMod : Mod
 {
     public override string Id => "EnhancedInventory";
-    public override string Name => "Enhanced inventory";
+    public override string Name => "Enhanced inventory"; // Catalogue metadata stays English in this UI-only prototype.
     public override Version Version => new(1, 3, 0);
     public override string Author => "Triforge";
     public override string Website => "https://github.com/Lejiww/Triforge-EnhancedInventory";
@@ -23,13 +23,13 @@ public sealed class EnhancedInventoryMod : Mod
     internal static ModContext Log;   // (for its screens, which have no mod at hand: its log)
     private static ModSettings s_settings;
 
-    private static readonly string[] kSpeeds = { "Normal", "Fast", "None" };
+    private static string[] SpeedNames => new[] { PrototypeText.Get("Normal"), PrototypeText.Get("Fast"), PrototypeText.Get("None") };
     private static readonly float[] kSpeedTimes = { 1f, 0.5f, 0.0001f };
 
     /// <summary>The ring replaces the game's item menu (else Start opens the game's own).</summary>
     internal static bool Enabled { get => s_settings.Get("Enabled", true); set => s_settings.Set("Enabled", value); }
 
-    private static int Speed { get => Math.Clamp(s_settings.Get("Animations", 0), 0, kSpeeds.Length - 1); set => s_settings.Set("Animations", value); }
+    private static int Speed { get => Math.Clamp(s_settings.Get("Animations", 0), 0, SpeedNames.Length - 1); set => s_settings.Set("Animations", value); }
 
     /// <summary>The animations' lengths times this (opening, closing, turning the pages): 1, 0.5 or almost 0.</summary>
     internal static float AnimationTime => kSpeedTimes[Speed];
@@ -47,7 +47,8 @@ public sealed class EnhancedInventoryMod : Mod
     {
         Log = ctx;
         s_settings = ctx.Settings;
-        ctx.AddMenu("Enhanced inventory", BuildMenu);
+        PrototypeText.Initialize(ctx);
+        ctx.AddMenu(PrototypeText.Get("Enhanced inventory"), BuildMenu);
         // Start, when the game would open its menu: the ring instead (the game never sees that press).
         Game.Events.Input.Read.Subscribe(e =>
         {
@@ -58,16 +59,15 @@ public sealed class EnhancedInventoryMod : Mod
         });
     }
 
-    private static ModMenu BuildMenu() => new ModMenu("Enhanced inventory", "The ring of items")
-        .Toggle("Ring of items", () => Enabled, v => Enabled = v,
-            help: "On: Start opens the ring. Off: Start opens the game's own item menu (the other mods' " +
-                  "inventory pages are still there, turned with L / R).")
-        .Choice("Animations", kSpeeds, () => Speed, i => Speed = i,
-            help: "How fast the ring opens and closes and the pages slide: normal, twice as fast, or at once.",
+    private static ModMenu BuildMenu() => new ModMenu(PrototypeText.Get("Enhanced inventory"), PrototypeText.Get("The ring of items"))
+        .Toggle(PrototypeText.Get("Ring of items"), () => Enabled, v => Enabled = v,
+            help: PrototypeText.Get("On: Start opens the ring. Off: Start opens the game's own item menu (the other mods' inventory pages are still there, turned with L / R)."))
+        .Choice(PrototypeText.Get("Animations"), SpeedNames, () => Speed, i => Speed = i,
+            help: PrototypeText.Get("How fast the ring opens and closes and the pages slide: normal, twice as fast, or at once."),
             enabled: () => Enabled)
-        .Slider("Darkness", 30, 90, () => Darkness, v => Darkness = v, step: 4, format: v => $"{v} %",
-            help: "How dark the game gets behind the ring.", enabled: () => Enabled)
-        .Toggle("Equipment beside the ring", () => ShowEquipment, v => ShowEquipment = v,
-            help: "Link's equipment, pendants, crystals, rupees, bombs, arrows, keys and pieces of heart beside the ring.",
+        .Slider(PrototypeText.Get("Darkness"), 30, 90, () => Darkness, v => Darkness = v, step: 4, format: v => $"{v} %",
+            help: PrototypeText.Get("How dark the game gets behind the ring."), enabled: () => Enabled)
+        .Toggle(PrototypeText.Get("Equipment beside the ring"), () => ShowEquipment, v => ShowEquipment = v,
+            help: PrototypeText.Get("Link's equipment, pendants, crystals, rupees, bombs, arrows, keys and pieces of heart beside the ring."),
             enabled: () => Enabled);
 }

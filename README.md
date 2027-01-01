@@ -1,4 +1,4 @@
-![Enhanced inventory](Package/banner.png)
+<img src="Package/icon.png" alt="Enhanced inventory" width="128">
 
 # Enhanced inventory
 
@@ -17,7 +17,7 @@ It asks for nothing on the Internet, and adds nothing to your saves.
 
 ## Get it
 
-In Triforge's launcher, on the **Browse** page. It needs Triforge 1.11.0 or newer. There is nothing to set up.
+In Triforge's launcher, on the **Browse** page. It needs Triforge 1.15.0 or newer. There is nothing to set up.
 
 ## First steps
 
@@ -27,6 +27,7 @@ In Triforge's launcher, on the **Browse** page. It needs Triforge 1.11.0 or newe
 | **Left**, **Right** | Turn it |
 | **A**, **Y** or **Start** | Puts the chosen item on Y, and closes the ring |
 | **B** | Closes it and changes nothing |
+| **L**, **R** or **X** held, then **A** | With Triforge's option "Items on L and R": puts the chosen item on that button |
 | **L**, **R** | Turn to the pages of your other mods |
 
 With a mouse, click an item. On a phone, touch it.

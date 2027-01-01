@@ -13,12 +13,13 @@ public sealed class EnhancedInventoryMod : Mod
 {
     public override string Id => "EnhancedInventory";
     public override string Name => "Enhanced inventory";
-    public override Version Version => new(1, 3, 0);
+    public override Version Version => new(1, 4, 0);
     public override string Author => "Triforge";
     public override string Website => "https://github.com/Lejiww/Triforge-EnhancedInventory";
     public override string Description =>
         "Start opens a ring of your items: turn it to choose the item for Y (each bottle apart), see your " +
-        "equipment, pendants and crystals; L / R turn to the other mods' inventory pages. Replaces the game's item menu.";
+        "equipment, pendants and crystals; L, R or X held puts it on that button, when the game has items on them; L / R turn to " +
+        "the other mods' inventory pages. Replaces the game's item menu.";
 
     internal static ModContext Log;   // (for its screens, which have no mod at hand: its log)
     private static ModSettings s_settings;

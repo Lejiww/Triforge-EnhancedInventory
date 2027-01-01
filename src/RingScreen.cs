@@ -10,7 +10,8 @@ namespace EnhancedInventory;
 /// <summary>
 /// The ring: Link's items in a circle that comes out of him, always at the same place, drawn straight on the game (paused and evenly
 /// darkened, nothing else behind the items or the texts, so it stays part of the game's picture), the chosen one at the top, larger; turn it with left / right (the d-pad, the arrows, L / R, the wheel); A, Y, Start or a click
-/// puts the chosen item on Y and closes; B / Escape closes without a change. Beside it: the chosen item's name, Link's
+/// puts the chosen item on Y and closes; B / Escape closes without a change. With the game's option "Items on L and R", A while L, R or X
+/// is held puts it on that button (again: takes it off) and the ring stays open. Beside it: the chosen item's name, Link's
 /// equipment, pendants, crystals and counters. With the mods' inventory pages (Modding.Inventory), L / R turn from
 /// the ring to them and back, sliding, the pagination at the top. On a phone, for the fingers: an item touched goes on Y, a
 /// touch on the pagination's sides turns the pages.
@@ -26,7 +27,14 @@ internal sealed class RingScreen : ModHdScreen
     }
 
     private readonly List<Entry> _entries = new();
-    private readonly int _equipped = -1;
+    // where the chosen item can go: Y, and with the option "Items on L and R" X, L and R too
+    private static readonly Buttons[] kOnY = { Buttons.Y }, kOnAll = { Buttons.Y, Buttons.L, Buttons.R, Buttons.X };
+    private static Buttons[] Places => Game.Items.HaveButtons ? kOnAll : kOnY;
+
+    private bool _tap;            // L or R held and nothing else pressed since: they turn the ring, or the pages, once let go
+    private Buttons _target = Buttons.Y;   // a phone: the button an item touched goes on
+    private Buttons _holding;     // the button held now whose item A changes (none: Y's)
+    private readonly List<(Rectangle Area, Buttons Button)> _targets = new();
     private int _sel;
     private float _turn;          // the ring's turn now, in entries (eases toward _sel)
     private double _lastTime = -1;
@@ -54,37 +62,31 @@ internal sealed class RingScreen : ModHdScreen
 
     public RingScreen()
     {
-        var on = Game.Items.Equipped;   // the game's item on Y (null while a mod's is)
-        var onBottle = Game.Items.EquippedBottle;
-        var onMod = Game.Items.Mods.Equipped;
         foreach (var item in Game.Items.YItems)
         {
             if (item.YItem == ItemId.Bottle)
             {
                 foreach (var bottle in Game.Items.Bottles.Where(b => b.Content != BottleContent.None))
-                {
-                    if (onMod == null && onBottle == bottle)
-                        _equipped = _entries.Count;
                     _entries.Add(new Entry(ItemId.Bottle, bottle.Number, null));
-                }
             }
             else if (item.Has)
-            {
-                if (onMod == null && on == item)
-                    _equipped = _entries.Count;
                 _entries.Add(new Entry(item.YItem, 0, null));
-            }
         }
         foreach (var m in Game.Items.Mods.Owned)
-        {
-            if (onMod == m)
-                _equipped = _entries.Count;
             _entries.Add(new Entry(ItemId.None, 0, m));
-        }
-        _sel = Math.Max(0, _equipped);
+        _sel = Math.Max(0, _entries.FindIndex(e => IsOn(e, Buttons.Y)));
         _turn = _sel;
         _prevHeld = Game.Controls.Held;   // Start, still held from opening the ring, is not a press
         Game.Sound.PlayEffect(SoundEffect.MenuClose);
+    }
+
+    private static bool IsOn(Entry e, Buttons button)
+    {
+        if (e.Mod != null)
+            return button == Buttons.Y && Game.Items.Mods.Equipped == e.Mod;
+        return e.Item != ItemId.Bottle ? Game.Items.EquippedOn(button) == Game.Items[e.Item]
+            // (a bottle put there by the game's own menu is the one in use, whichever it is)
+            : Game.Items.EquippedBottleOn(button)?.Number == e.Bottle;
     }
 
     // ---------------------------------------------------------------- input
@@ -92,7 +94,7 @@ internal sealed class RingScreen : ModHdScreen
     public override void Update(UiInput input)
     {
         var held = Game.Controls.Held;
-        var pressed = held & ~_prevHeld;
+        var (before, pressed) = (_prevHeld, held & ~_prevHeld);
         _prevHeld = held;
         if (_done)
         {
@@ -105,14 +107,36 @@ internal sealed class RingScreen : ModHdScreen
             Leave(false);
             return;
         }
+        // With the items on L and R, those two are also held to choose where the item goes: they turn as they are let go, if
+        // nothing was done meanwhile.
+        bool prev = input.PrevTab, next = input.NextTab;
+        const Buttons LR = Buttons.L | Buttons.R;
+        _holding = Buttons.None;
+        if (Game.Items.HaveButtons)
+        {
+            if ((pressed & LR) != 0)
+                _tap = (held & ~LR) == 0;
+            else if (pressed != 0 || input.Click || input.Wheel != 0)
+                _tap = false;
+            // (the keyboard's Tab and Page keys turn at once, they are no button of the game)
+            prev &= (pressed & LR) == 0;
+            next &= (pressed & LR) == 0;
+            var left = before & ~held & LR;
+            if (_tap && left != 0 && (held & LR) == 0)
+            {
+                _tap = false;
+                (prev, next) = (left == Buttons.L, left != Buttons.L);
+            }
+            _holding = (held & Buttons.L) != 0 ? Buttons.L : (held & Buttons.R) != 0 ? Buttons.R : (held & (Buttons.X | Buttons.FourthItem)) != 0 ? Buttons.X : Buttons.None;
+        }
         // L / R: the mods' inventory pages (the ring's turn then by the d-pad and the wheel only)
         var pages = Game.Items.Inventory.Pages;
         if (_page > pages.Count)
             _page = 0;
         bool onPages = input.Touch && input.Click && pages.Count > 0 && _pagination.Contains(input.Mouse);
-        if (pages.Count > 0 && (input.PrevTab || input.NextTab || onPages))
+        if (pages.Count > 0 && (prev || next || onPages))
         {
-            int way = input.NextTab || onPages && input.Mouse.X >= _pagination.Center.X ? 1 : -1, count = pages.Count + 1;
+            int way = next || onPages && input.Mouse.X >= _pagination.Center.X ? 1 : -1, count = pages.Count + 1;
             _fromPage = _page;
             _page = ((_page + way) % count + count) % count;
             _pageWay = way;
@@ -132,7 +156,7 @@ internal sealed class RingScreen : ModHdScreen
         int n = _entries.Count;
         if (n > 0)
         {
-            int step = (input.Right || input.Down || tabs && input.NextTab ? 1 : 0) - (input.Left || input.Up || tabs && input.PrevTab ? 1 : 0) - input.Wheel;
+            int step = (input.Right || input.Down || tabs && next ? 1 : 0) - (input.Left || input.Up || tabs && prev ? 1 : 0) - input.Wheel;
             if (step != 0)
                 Turn(step);
             if (input.MouseMoved && !input.Touch)
@@ -141,17 +165,45 @@ internal sealed class RingScreen : ModHdScreen
                         Turn(Nearest(i) - _sel);
             if (input.Click)
             {
+                if (_targets.Find(t => t.Area.Contains(input.Mouse)) is { Button: not Buttons.None } target)
+                {
+                    _target = target.Button;
+                    Game.Sound.PlayEffect(SoundEffect.MenuCursor);
+                    return;
+                }
                 // the nearest item there (they overlap a little when the ring is small)
                 var at = input.Mouse.ToVector2();
                 var near = _hits.Where(h => Vector2.Distance(h.c, at) <= h.r).OrderBy(h => Vector2.Distance(h.c, at)).ToList();
                 if (near.Count > 0)
                     _sel = near[0].i;
-                Leave(near.Count > 0);   // (a click beside the ring: no change)
+                var goes = _holding != Buttons.None ? _holding : input.Touch ? _target : Buttons.Y;
+                if (near.Count > 0 && goes != Buttons.Y)
+                    PutOn(goes);
+                else
+                    Leave(near.Count > 0);   // (a click beside the ring: no change)
                 return;
             }
         }
-        if (input.Confirm || (pressed & (Buttons.Y | Buttons.Start)) != 0)
+        if (_holding != Buttons.None && (input.Confirm || (pressed & Buttons.Y) != 0))
+            PutOn(_holding);
+        else if (input.Confirm || (pressed & (Buttons.Y | Buttons.Start)) != 0)
             Leave(n > 0);
+    }
+
+    // The chosen item on X, L or R, or off it when it is there; the ring stays open, for the others.
+    private void PutOn(Buttons button)
+    {
+        if (_entries.Count == 0)
+            return;
+        var e = _entries[Index(_sel)];
+        if (e.Mod == null && IsOn(e, button))
+            Game.Items.Unequip(button);
+        else if (e.Mod != null || !(e.Item == ItemId.Bottle ? Game.Items.Bottles[e.Bottle - 1].Equip(button) : Game.Items[e.Item].Equip(button)))
+        {
+            Game.Sound.PlayEffect(SoundEffect.Error);   // (a mod's item: the game has a place for it on Y only)
+            return;
+        }
+        Game.Sound.PlayEffect(SoundEffect.MenuCursor);
     }
 
     // The entry index i as the nearest turn from the current one (the ring has no end).
@@ -277,12 +329,13 @@ internal sealed class RingScreen : ModHdScreen
                 float r = (slot + (big - slot) * near) * (0.25f + 0.75f * grow);
                 bool chosen = Index(_sel) == i && depth < 0.5f && t >= 1;
                 _hits.Add((at, r + 4 * S, k));
-                DrawSlot(p, at, r, _entries[i], chosen, i == _equipped, near, ease);
+                DrawSlot(p, at, r, _entries[i], chosen, near, ease);
             }
 
             // the chosen item's name beyond it (or under it, inside the ring), straight on the darkened game
             var e = _entries[Index(_sel)];
-            string detail = e.Detail + (Index(_sel) == _equipped ? (e.Detail.Length > 0 ? "  •  " : "") + "on Y" : "");
+            string on = string.Join(", ", Places.Where(b => IsOn(e, b)));
+            string detail = e.Mod != null && _holding != Buttons.None ? "goes on Y only" : e.Detail + (on.Length > 0 ? (e.Detail.Length > 0 ? "  •  " : "") + "on " + on : "");
             NameAt(p, c + dir * (radius + big + 10 * S), dir, e.Name, detail, ease);
         }
 
@@ -292,13 +345,57 @@ internal sealed class RingScreen : ModHdScreen
 
         if (pages.Count > 0)
             DrawPagination(p, pages, ease);
-        if (p.Touching)   // (beside the Back button)
+        _targets.Clear();
+        if (p.Touching && n > 0 && Game.Items.HaveButtons)
+            Targets(p, ease);
+        else if (p.Touching)   // (beside the Back button)
             p.Text(n == 0 ? "" : "Touch an item to put it on Y", 80 * S + p.Measure("Back", UiTextSize.Normal).X + 66 * S, p.Height - 32 * S - p.LineHeight(UiTextSize.Small) / 2, Soft * ease, UiTextSize.Small);
-        else if (pages.Count > 0)
-            Hints(p, ease, ("Turn", new[] { Buttons.Left, Buttons.Right }), ("Use on Y", new[] { Buttons.A }), ("Close", new[] { Buttons.B }), ("Pages", new[] { Buttons.L, Buttons.R }));
+        else if (_holding != Buttons.None)
+            Hints(p, ease, ("Turn", new[] { Buttons.Left, Buttons.Right }), (n > 0 && IsOn(_entries[Index(_sel)], _holding) ? $"Take it off {_holding}" : $"Put it on {_holding}", new[] { Buttons.A }));
         else
-            Hints(p, ease, ("Turn", new[] { Buttons.Left, Buttons.Right }), ("Use on Y", new[] { Buttons.A }), ("Close", new[] { Buttons.B }));
+        {
+            var hints = new List<(string, Buttons[])> { ("Turn", new[] { Buttons.Left, Buttons.Right }), ("Use on Y", new[] { Buttons.A }), ("Close", new[] { Buttons.B }) };
+            if (Game.Items.HaveButtons)
+                hints.Insert(2, ("Use on that one", new[] { Buttons.L, Buttons.R, Buttons.X, kWith, Buttons.A }));
+            if (pages.Count > 0)
+                hints.Add(("Pages", new[] { Buttons.L, Buttons.R }));
+            Hints(p, ease, hints.ToArray());
+        }
     }
+
+    // A phone, with the items on L and R: the four buttons beside the Back button, the one chosen takes the item touched.
+    private void Targets(UiPainter p, float ease)
+    {
+        float S = p.S, r = 22 * S, y = p.Height - 32 * S, x = 80 * S + p.Measure("Back", UiTextSize.Normal).X + 66 * S;
+        const string said = "Touch an item to put it on";
+        p.Text(said, x, y - p.LineHeight(UiTextSize.Small) / 2, Soft * ease, UiTextSize.Small);
+        x += p.Measure(said, UiTextSize.Small).X + 12 * S + r;
+        foreach (var button in Places)
+        {
+            bool chosen = button == _target;
+            if (chosen)
+                Circle(p, new Vector2(x, y), r, 2f * S, Color.White * ease);
+            Badge(p, new Vector2(x, y), button, 1.5f * S, chosen ? ease : ease * 0.55f);
+            _targets.Add((new Rectangle((int)(x - r), (int)(y - r), (int)(2 * r), (int)(2 * r)), button));
+            x += 2 * r + 8 * S;
+        }
+    }
+
+    // A button's own color on the Super Famicom, a darker rim, its letter in white.
+    private static void Badge(UiPainter p, Vector2 at, Buttons button, float S, float ease)
+    {
+        var (rim, color) = button switch
+        {
+            Buttons.Y => (new Color(14, 60, 30), new Color(46, 154, 78)), Buttons.X => (new Color(18, 36, 92), new Color(52, 96, 200)),
+            _ => (new Color(44, 44, 54), new Color(118, 118, 134)),
+        };
+        p.Disc(at, 11 * S, rim * ease);
+        p.Disc(at, 9.5f * S, color * ease);
+        p.Disc(at + new Vector2(-2.5f * S, -2.5f * S), 4.5f * S, new Color(255, 255, 255) * (0.18f * ease));   // a shine
+        p.TextCentered(button.ToString(), at.X, at.Y - p.LineHeight(UiTextSize.Small) / 2, Color.White * ease, UiTextSize.Small);
+    }
+
+    private const Buttons kWith = Buttons.None;   // ("+": the one after it while one of those before is held)
 
     // What the buttons do, at the window's foot, each one as it is on the player's own controller.
     private static void Hints(UiPainter p, float ease, params (string What, Buttons[] Buttons)[] hints)
@@ -307,7 +404,13 @@ internal sealed class RingScreen : ModHdScreen
         foreach (var (what, buttons) in hints)
         {
             foreach (var button in buttons)
-                x += p.GameButton(button, x, middle) + 4 * S;
+                if (button == kWith)
+                {
+                    p.Text("+", x + 2 * S, middle - p.LineHeight(UiTextSize.Small) / 2, Soft * ease, UiTextSize.Small);
+                    x += p.Measure("+", UiTextSize.Small).X + 8 * S;
+                }
+                else
+                    x += p.GameButton(button, x, middle) + 4 * S;
             p.Text(what, x + 4 * S, middle - p.LineHeight(UiTextSize.Small) / 2, Soft * ease, UiTextSize.Small);
             x += p.Measure(what, UiTextSize.Small).X + 28 * S;
         }
@@ -358,7 +461,7 @@ internal sealed class RingScreen : ModHdScreen
             p.TextCentered(detail, cx, top + lh, Soft * ease, UiTextSize.Small);
     }
 
-    private static void DrawSlot(UiPainter p, Vector2 at, float r, Entry e, bool chosen, bool onY, float near, float ease)
+    private static void DrawSlot(UiPainter p, Vector2 at, float r, Entry e, bool chosen, float near, float ease)
     {
         float S = p.S;
         // nothing behind the picture: only a thin white circle around the chosen one, beating softly
@@ -374,15 +477,14 @@ internal sealed class RingScreen : ModHdScreen
         if (icon != null)
             p.Image(icon, 0, new Rectangle((int)(at.X - px / 2f), (int)(at.Y - px / 2f), px, px));
 
-        if (onY)
-        {
-            var b = at + new Vector2(r * 0.72f, -r * 0.72f);
-            // the controller's own Y button: green (Super Famicom / PAL colors), a darker rim, a white letter
-            p.Disc(b, 11 * S, new Color(14, 60, 30) * ease);
-            p.Disc(b, 9.5f * S, new Color(46, 154, 78) * ease);
-            p.Disc(b + new Vector2(-2.5f * S, -2.5f * S), 4.5f * S, new Color(255, 255, 255) * (0.18f * ease));   // a shine
-            p.TextCentered("Y", b.X, b.Y - p.LineHeight(UiTextSize.Small) / 2, Color.White * ease, UiTextSize.Small);
-        }
+        // the buttons it is on, one beside the other round its corner
+        int badges = 0;
+        foreach (var button in Places)
+            if (IsOn(e, button))
+            {
+                float angle = -MathF.PI / 4 + badges++ * MathF.Max(0.6f, 22 * S / r);
+                Badge(p, at + new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * r * 1.02f, button, S, ease);
+            }
     }
 
     private static float s_top;   // the highest a text may go (under the pagination)
